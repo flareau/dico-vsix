@@ -19,3 +19,8 @@ export function stripInlineComment(line: string): string {
     .replace(/<PROTECTED:ESCAPED-PERCENT>/gu, "\\%")
     .replace(/<PROTECTED:PERCENT>/gu, "%");
 }
+
+/** Removes DICO escapes (`\"`, `\(`, `\)`, `\%`) for display. */
+export function unescapeText(text: string): string {
+  return text.replace(/\\(["()%])/gu, "$1");
+}

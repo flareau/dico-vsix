@@ -1,5 +1,5 @@
 import { DiagnosticLike, EntryAst, InspectedAnnotation, InspectedEntry } from "../types";
-import { stripInlineComment } from "../parser/commentSyntax";
+import { stripInlineComment, unescapeText } from "../parser/commentSyntax";
 
 const SECTION_RE = /^\s*(DEF|SEM|TR|FL|EX|REM)\b/u;
 const NUMBER_RE = /^\s*(\d+)\.\s*$/u;
@@ -95,7 +95,7 @@ function parseExampleString(line: string): ExampleItem | null {
 
   return {
     status,
-    text: (m[2] ?? "").trim(),
+    text: unescapeText((m[2] ?? "").trim()),
     url,
     web: Boolean(url && /^https?:\/\//iu.test(url)),
     annotations: []
@@ -141,15 +141,15 @@ function parseDefinition(lines: string[], sink: InspectedAnnotation[]): Inspecte
       definition = {
         status,
         raw: rest,
-        definiendum: m ? (m[1] ?? "").trim() : rest,
-        definiens: m ? (m[2] ?? "").trim() : "",
+        definiendum: unescapeText(m ? (m[1] ?? "").trim() : rest),
+        definiens: unescapeText(m ? (m[2] ?? "").trim() : ""),
         annotations: []
       };
       continue;
     }
 
     definition.raw = `${definition.raw} ${rest}`.trim();
-    definition.definiens = `${definition.definiens} ${rest}`.trim();
+    definition.definiens = `${definition.definiens} ${unescapeText(rest)}`.trim();
   }
 
   return definition;
@@ -173,16 +173,16 @@ function parseSem(lines: string[], sink: InspectedAnnotation[]): InspectedEntry[
       sem = {
         status,
         raw: rest,
-        definiendum: m ? (m[1] ?? "").trim() : equation.trim(),
-        definiens: m ? (m[2] ?? "").trim() : "",
-        conditions: cond?.trim() ?? null,
+        definiendum: unescapeText(m ? (m[1] ?? "").trim() : equation.trim()),
+        definiens: unescapeText(m ? (m[2] ?? "").trim() : ""),
+        conditions: cond === undefined ? null : unescapeText(cond.trim()),
         annotations: []
       };
       continue;
     }
 
     sem.raw = `${sem.raw} ${rest}`.trim();
-    sem.definiens = `${sem.definiens} ${rest}`.trim();
+    sem.definiens = `${sem.definiens} ${unescapeText(rest)}`.trim();
   }
 
   return sem;
@@ -206,7 +206,7 @@ function parseEx(lines: string[], sink: InspectedAnnotation[]): ExampleItem[] {
 
     const { status, rest } = splitStatus(line);
     if (!rest) continue;
-    items.push({ status, text: rest, url: null, web: false, annotations: [] });
+    items.push({ status, text: unescapeText(rest), url: null, web: false, annotations: [] });
   }
 
   return items;
@@ -233,7 +233,7 @@ function parseTr(lines: string[], sink: InspectedAnnotation[]): InspectedEntry["
 
     const item = {
       status: parsed.status,
-      pattern: parsed.item,
+      pattern: unescapeText(parsed.item),
       examples: [] as ExampleItem[],
       annotations: [] as InspectedAnnotation[]
     };
@@ -277,9 +277,9 @@ function parseFl(lines: string[], sink: InspectedAnnotation[]): InspectedEntry["
 
     if (m) {
       name = (m[1] ?? "").replace(/ *([+:/]) */gu, "$1").trim();
-      regimePre = m[2] ? m[2].slice(1, -1).trim() : null;
-      value = (m[3] ?? "").trim();
-      regimePost = m[4] ? m[4].slice(1, -1).trim() : null;
+      regimePre = m[2] ? unescapeText(m[2].slice(1, -1).trim()) : null;
+      value = unescapeText((m[3] ?? "").trim());
+      regimePost = m[4] ? unescapeText(m[4].slice(1, -1).trim()) : null;
     }
 
     const item = {
@@ -312,10 +312,12 @@ function buildSenses(ast: EntryAst): {
   let currentSense: SenseBuilder | null = null;
   let currentSection: SenseSectionKind | null = null;
 
+  const headerLine = ast.header?.range.start.line ?? -1;
+
   for (let i = 0; i < ast.rawLines.length; i += 1) {
+    if (i === headerLine) continue;
     const canon = normalizeLine(ast.rawLines[i]);
     if (!canon) continue;
-    if (canon === ast.header?.raw) continue;
 
     const annotation = parseAnnotationString(canon);
     if (annotation) {
@@ -385,7 +387,7 @@ function buildSenses(ast: EntryAst): {
 
     return {
       number: sense.number,
-      rem: [...sense.sections.REM],
+      rem: sense.sections.REM.map(unescapeText),
       definition,
       sem,
       examples,

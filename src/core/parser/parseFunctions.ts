@@ -4,8 +4,12 @@ import { stripInlineComment } from "./commentSyntax";
 
 const LF_ATOM_RE = `(?:${LEXICAL_FUNCTION_PATTERNS.join("|")})`;
 const SIMPLE_LF_RE = new RegExp(`^(?:${LF_ATOM_RE})+$`, "u");
-const LF_LINE_RE =
-  /^([+\-]\s*)?((\w+\s*:\s*)?[\w/+\s'\-[\]α~^\{\}]+?)\s*=\s*(\[[~ \w'\-#=.+]+\])?\s*(@?\s*[\w#\-' ~]+?)\s*(\[[~ \w'\-#=.+]+\])?$/u;
+// Word characters, Unicode-aware (`\w` is ASCII-only in JS, even with the `u` flag).
+const W = String.raw`\p{L}\p{N}_`;
+const LF_LINE_RE = new RegExp(
+  String.raw`^([+\-]\s*)?(([${W}]+\s*:\s*)?[${W}/+\s'\-[\]~^\{\}]+?)\s*=\s*(\[[~ ${W}'\-#=.+]+\])?\s*(@?\s*[${W}#\-' ~]+?)\s*(\[[~ ${W}'\-#=.+]+\])?$`,
+  "u",
+);
 
 function normalizeFn(rawFn: string): string {
   return rawFn.replace(/ *([+:/]) */gu, "$1").trim();

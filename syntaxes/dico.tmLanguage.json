@@ -81,7 +81,7 @@
       "patterns": [
         {
           "name": "string.regexp.headword.dico",
-          "match": "^\\s*[\\p{L}\\p{N}_][\\p{L}\\p{N}_\\-\\'\\s]*\\s+/\\s*[A-Za-z0-9:@~\\.\\(\\)_\\\\\\s']+\\s*/\\s*$"
+          "match": "^\\s*[\\p{L}\\p{N}_][\\p{L}\\p{N}_\\-\\'\\s]*\\s+/\\s*[^/%]+\\s*/\\s*$"
         }
       ]
     },

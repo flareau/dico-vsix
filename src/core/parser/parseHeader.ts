@@ -3,7 +3,9 @@ import { xsampaToIpa } from "../xsampaToIpa";
 import { stripInlineComment } from "./commentSyntax";
 import { makeRange } from "./parseDocument";
 
-const HEADWORD_RE = /^\s*([\p{L}\p{N}_\-'\s]+?)\s+\/\s*([A-Za-z0-9:@~.()_\\\s']+)\s*\/\s*$/u;
+// X-SAMPA uses most ASCII punctuation (`"`, `{`, `?`, `@`, ...), so accept anything but `/`.
+// (`%`, secondary stress in X-SAMPA, cannot be used: it starts a comment in DICO.)
+const HEADWORD_RE = /^\s*([\p{L}\p{N}_\-'\s]+?)\s+\/\s*([^/]+?)\s*\/\s*$/u;
 
 export function parseHeader(lines: string[]): HeaderNode | null {
   for (let i = 0; i < lines.length; i += 1) {
