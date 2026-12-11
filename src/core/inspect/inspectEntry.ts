@@ -1,24 +1,25 @@
-import { DiagnosticLike, EntryAst, InspectedAnnotation, InspectedEntry } from "../types";
+import {
+  DiagnosticLike,
+  EntryAst,
+  InspectedAnnotation,
+  InspectedDefinition,
+  InspectedEntry,
+  InspectedExample,
+  InspectedLexicalFunction,
+  InspectedRegime,
+  InspectedSem,
+  InspectedSense,
+  ItemStatus
+} from "../types";
 import { stripInlineComment, unescapeText } from "../parser/commentSyntax";
+import { KnownSectionKind, NUMBER_RE, NUMBER_WITH_SECTION_RE, RUN_IN_SECTION_RE, SECTION_RE } from "../syntax";
 
-const SECTION_RE = /^\s*(DEF|SEM|TR|FL|EX|REM)\b/u;
-const NUMBER_RE = /^\s*(\d+)\.\s*$/u;
-const NUMBER_WITH_SECTION_RE = /^\s*(\d+)\.\s*(DEF|SEM|TR|FL|EX|REM)\s*$/u;
-const RUN_IN_SECTION_RE = /^\s*(DEF|SEM|TR|FL|EX|REM)\s+(.+)$/u;
 const ANNOTATION_RE = /^\s*([*!]+)(\.?)\s*(.+)$/u;
 
-type SenseSectionKind = "DEF" | "SEM" | "TR" | "FL" | "EX" | "REM";
-type ItemStatus = "valid" | "missing" | "invalid";
+type SenseSectionKind = KnownSectionKind;
 
 interface AnnotationCarrier {
   annotations: InspectedAnnotation[];
-}
-
-interface ExampleItem extends AnnotationCarrier {
-  status: ItemStatus;
-  text: string;
-  url: string | null;
-  web: boolean;
 }
 
 interface SenseBuilder {
@@ -67,7 +68,7 @@ function parseAnnotationString(line: string): InspectedAnnotation | null {
 function attachAnnotation<T extends AnnotationCarrier>(
   annotation: InspectedAnnotation,
   lastItem: T | null,
-  getLastExample: (item: T) => ExampleItem | undefined,
+  getLastExample: (item: T) => InspectedExample | undefined,
   sink: InspectedAnnotation[],
 ): void {
   if (!lastItem) return;
@@ -85,7 +86,7 @@ function attachAnnotation<T extends AnnotationCarrier>(
   sink.push(annotation);
 }
 
-function parseExampleString(line: string): ExampleItem | null {
+function parseExampleString(line: string): InspectedExample | null {
   const m = line.match(/^([+-]\s*)?"((?:[^"\\]|\\.)+)"\s*(?:\(\s*(.+?)\s*\))?$/u);
   if (!m) return null;
 
@@ -102,7 +103,7 @@ function parseExampleString(line: string): ExampleItem | null {
   };
 }
 
-function parseExamplifiedLine(line: string): { status: ItemStatus; item: string; inlineExample: ExampleItem | null } {
+function parseExamplifiedLine(line: string): { status: ItemStatus; item: string; inlineExample: InspectedExample | null } {
   const { status, rest } = splitStatus(line);
   const m = rest.match(/^(.+?)\s*("(?:[^"\\]|\\.)+"\s*(?:\(\s*.+?\s*\))?)?$/u);
 
@@ -124,8 +125,8 @@ function parseExamplifiedLine(line: string): { status: ItemStatus; item: string;
   };
 }
 
-function parseDefinition(lines: string[], sink: InspectedAnnotation[]): InspectedEntry["senses"][number]["definition"] {
-  let definition: InspectedEntry["senses"][number]["definition"] = null;
+function parseDefinition(lines: string[], sink: InspectedAnnotation[]): InspectedDefinition | null {
+  let definition: InspectedDefinition | null = null;
 
   for (const line of lines) {
     const annotation = parseAnnotationString(line);
@@ -155,8 +156,8 @@ function parseDefinition(lines: string[], sink: InspectedAnnotation[]): Inspecte
   return definition;
 }
 
-function parseSem(lines: string[], sink: InspectedAnnotation[]): InspectedEntry["senses"][number]["sem"] {
-  let sem: InspectedEntry["senses"][number]["sem"] = null;
+function parseSem(lines: string[], sink: InspectedAnnotation[]): InspectedSem | null {
+  let sem: InspectedSem | null = null;
 
   for (const line of lines) {
     const annotation = parseAnnotationString(line);
@@ -188,8 +189,8 @@ function parseSem(lines: string[], sink: InspectedAnnotation[]): InspectedEntry[
   return sem;
 }
 
-function parseEx(lines: string[], sink: InspectedAnnotation[]): ExampleItem[] {
-  const items: ExampleItem[] = [];
+function parseEx(lines: string[], sink: InspectedAnnotation[]): InspectedExample[] {
+  const items: InspectedExample[] = [];
 
   for (const line of lines) {
     const annotation = parseAnnotationString(line);
@@ -212,8 +213,8 @@ function parseEx(lines: string[], sink: InspectedAnnotation[]): ExampleItem[] {
   return items;
 }
 
-function parseTr(lines: string[], sink: InspectedAnnotation[]): InspectedEntry["senses"][number]["regimes"] {
-  const items: InspectedEntry["senses"][number]["regimes"] = [];
+function parseTr(lines: string[], sink: InspectedAnnotation[]): InspectedRegime[] {
+  const items: InspectedRegime[] = [];
 
   for (const line of lines) {
     const annotation = parseAnnotationString(line);
@@ -231,11 +232,11 @@ function parseTr(lines: string[], sink: InspectedAnnotation[]): InspectedEntry["
     const parsed = parseExamplifiedLine(line);
     if (!parsed.item) continue;
 
-    const item = {
+    const item: InspectedRegime = {
       status: parsed.status,
       pattern: unescapeText(parsed.item),
-      examples: [] as ExampleItem[],
-      annotations: [] as InspectedAnnotation[]
+      examples: [],
+      annotations: []
     };
 
     if (parsed.inlineExample) {
@@ -248,8 +249,8 @@ function parseTr(lines: string[], sink: InspectedAnnotation[]): InspectedEntry["
   return items;
 }
 
-function parseFl(lines: string[], sink: InspectedAnnotation[]): InspectedEntry["senses"][number]["lexicalFunctions"] {
-  const items: InspectedEntry["senses"][number]["lexicalFunctions"] = [];
+function parseFl(lines: string[], sink: InspectedAnnotation[]): InspectedLexicalFunction[] {
+  const items: InspectedLexicalFunction[] = [];
 
   for (const line of lines) {
     const annotation = parseAnnotationString(line);
@@ -282,14 +283,14 @@ function parseFl(lines: string[], sink: InspectedAnnotation[]): InspectedEntry["
       regimePost = m[4] ? unescapeText(m[4].slice(1, -1).trim()) : null;
     }
 
-    const item = {
+    const item: InspectedLexicalFunction = {
       status: parsed.status,
       name,
       value,
       regimePre,
       regimePost,
-      examples: [] as ExampleItem[],
-      annotations: [] as InspectedAnnotation[]
+      examples: [],
+      annotations: []
     };
 
     if (parsed.inlineExample) {
@@ -304,7 +305,7 @@ function parseFl(lines: string[], sink: InspectedAnnotation[]): InspectedEntry["
 
 function buildSenses(ast: EntryAst): {
   grammaticalFeatures: string[];
-  senses: InspectedEntry["senses"];
+  senses: InspectedSense[];
   annotations: InspectedAnnotation[];
 } {
   const grammaticalFeatures: string[] = [];
@@ -377,7 +378,7 @@ function buildSenses(ast: EntryAst): {
   }
 
   const annotations: InspectedAnnotation[] = [];
-  const senses: InspectedEntry["senses"] = senseBuilders.map((sense) => {
+  const senses: InspectedSense[] = senseBuilders.map((sense) => {
     const definition = parseDefinition(sense.sections.DEF, annotations);
     const sem = parseSem(sense.sections.SEM, annotations);
     const examples = parseEx(sense.sections.EX, annotations);

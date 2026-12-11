@@ -1,5 +1,6 @@
 import { DiagnosticLike, EntryAst } from "../../types";
 import { stripInlineComment } from "../../parser/commentSyntax";
+import { SECTION_RE } from "../../syntax";
 
 function isIgnoredLine(line: string): boolean {
   const trimmed = stripInlineComment(line).trim();
@@ -43,7 +44,7 @@ export function validateHeaderSyntax(ast: EntryAst): DiagnosticLike[] {
 
     const secondLineIndex = firstContent + 1 + secondLineOffset;
     const secondTrimmed = stripInlineComment(ast.rawLines[secondLineIndex]).trim();
-    if (/^\d+\./u.test(secondTrimmed) || /^(DEF|SEM|TR|FL|EX|REM)\b/u.test(secondTrimmed)) {
+    if (/^\d+\./u.test(secondTrimmed) || SECTION_RE.test(secondTrimmed)) {
       return [{
         code: "header.grammar.invalid",
         message: "La 2e ligne doit contenir les caractéristiques grammaticales du vocable.",

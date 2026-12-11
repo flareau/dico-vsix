@@ -1,7 +1,7 @@
 import { randomBytes } from "crypto";
 import * as vscode from "vscode";
 import { LEXICAL_FUNCTION_PATTERNS } from "../core/lexicalFunctions";
-import { AnalysisResult, InspectedEntry } from "../core/types";
+import { AnalysisResult, InspectedAnnotation, InspectedEntry, InspectedExample } from "../core/types";
 
 /**
  * Sidebar view showing the analyzed entry.
@@ -265,15 +265,7 @@ function renderLfName(value: string): string {
   return html;
 }
 
-function renderExampleTips(
-  examples: Array<{
-    status: "valid" | "missing" | "invalid";
-    text: string;
-    url: string | null;
-    web: boolean;
-    annotations: Array<{ marker: "*" | "!"; penalty: number; target: "item" | "example"; text: string }>;
-  }>,
-): string {
+function renderExampleTips(examples: InspectedExample[]): string {
   if (examples.length === 0) return "";
 
   return `
@@ -293,7 +285,7 @@ function renderExampleTips(
   `;
 }
 
-function renderAnnotations(annotations: Array<{ marker: "*" | "!"; penalty: number; target: "item" | "example"; text: string }>): string {
+function renderAnnotations(annotations: InspectedAnnotation[]): string {
   if (annotations.length === 0) return "";
   return `
     <div class="annotations">
@@ -308,10 +300,7 @@ function renderAnnotations(annotations: Array<{ marker: "*" | "!"; penalty: numb
   `;
 }
 
-function renderSourceIndicator(example: {
-  url: string | null;
-  web: boolean;
-}): string {
+function renderSourceIndicator(example: Pick<InspectedExample, "url" | "web">): string {
   if (example.url && example.web) {
     return `<a class="src-link" href="${escapeAttr(example.url)}" title="Source" target="_blank" rel="noopener noreferrer">↗</a>`;
   }

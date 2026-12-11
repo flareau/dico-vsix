@@ -64,3 +64,17 @@ test("duplicate sections are reported per sense", () => {
     ["section.duplicate@8"],
   );
 });
+
+test("content lines starting with a number do not start a new sense", () => {
+  // Validation used to count senses by scanning raw lines for /^\s*\d+\./, so "3.5 kg"
+  // looked like a sense number and the duplicate DEF went unreported.
+  const result = analyzeDocument("a /a/\nnom\n1.\nDEF\n~ = x\n3.5 kg\nDEF\ny\n");
+  assert.deepEqual(result.diagnostics.map((d) => d.code), ["section.duplicate"]);
+});
+
+test("a sense number closes the previous section", () => {
+  const result = analyzeDocument("a /a/\nnom\n1.\nDEF\n~ = x\n\n2.\nDEF\n~ = y\n");
+  const [first, second] = result.ast.sections;
+  assert.deepEqual([first.sense, second.sense], [1, 2]);
+  assert.equal(first.range.end.line, 5);
+});

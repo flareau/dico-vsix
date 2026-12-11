@@ -2,11 +2,7 @@ import { SectionKind, SectionNode } from "../types";
 import { stripInlineComment } from "./commentSyntax";
 import { makeRange } from "./parseDocument";
 import { parseFunctionsInLines } from "./parseFunctions";
-
-const SECTION_RE = /^\s*(DEF|SEM|TR|FL|EX|REM)\b/u;
-const NUMBER_RE = /^\s*(\d+)\.\s*$/u;
-const NUMBER_WITH_SECTION_RE = /^\s*(\d+)\.\s*(DEF|SEM|TR|FL|EX|REM)\s*$/u;
-const RUN_IN_SECTION_RE = /^\s*(DEF|SEM|TR|FL|EX|REM)\s+(.+)$/u;
+import { NUMBER_RE, NUMBER_WITH_SECTION_RE, RUN_IN_SECTION_RE, SECTION_RE } from "../syntax";
 
 function toSectionKind(value: string): SectionKind {
   switch (value) {
@@ -26,6 +22,8 @@ export function parseSections(lines: string[]): SectionNode[] {
   const sections: SectionNode[] = [];
   let current: SectionNode | null = null;
   let currentStart = -1;
+  // 0 until the first sense number, then incremented at each one.
+  let sense = 0;
 
   const pushCurrent = (endLine: number): void => {
     if (!current) return;
@@ -49,15 +47,23 @@ export function parseSections(lines: string[]): SectionNode[] {
     if (!canon) continue;
     if (/^[*!]/u.test(canon)) continue;
 
-    if (NUMBER_RE.test(canon)) continue;
+    if (NUMBER_RE.test(canon)) {
+      // A new sense closes the current section.
+      if (current) pushCurrent(i - 1);
+      current = null;
+      sense += 1;
+      continue;
+    }
 
     const numSection = canon.match(NUMBER_WITH_SECTION_RE);
     if (numSection) {
       if (current) pushCurrent(i - 1);
+      sense += 1;
       currentStart = i;
       current = {
         kind: toSectionKind(numSection[2]),
         titleRaw: numSection[2],
+        sense,
         lines: [],
         range: makeRange(i, 0, line.length)
       };
@@ -71,6 +77,7 @@ export function parseSections(lines: string[]): SectionNode[] {
       current = {
         kind: toSectionKind(runIn[1]),
         titleRaw: runIn[1],
+        sense,
         lines: [runIn[2]],
         range: makeRange(i, 0, line.length)
       };
@@ -84,6 +91,7 @@ export function parseSections(lines: string[]): SectionNode[] {
       current = {
         kind: toSectionKind(match[1]),
         titleRaw: match[1],
+        sense,
         lines: [],
         range: makeRange(i, 0, line.length)
       };

@@ -50,6 +50,8 @@ export interface FlCallNode {
 export interface SectionNode {
   kind: SectionKind;
   titleRaw: string;
+  /** Index of the numbered sense the section belongs to (0 before the first sense number). */
+  sense: number;
   lines: string[];
   range: Range;
   flCalls?: FlCallNode[];
@@ -62,65 +64,62 @@ export interface EntryAst {
   rawLines: string[];
 }
 
+export type ItemStatus = "valid" | "missing" | "invalid";
+
+export interface InspectedExample {
+  status: ItemStatus;
+  text: string;
+  url: string | null;
+  web: boolean;
+  annotations: InspectedAnnotation[];
+}
+
+export interface InspectedDefinition {
+  status: ItemStatus;
+  raw: string;
+  definiendum: string;
+  definiens: string;
+  annotations: InspectedAnnotation[];
+}
+
+export interface InspectedSem extends InspectedDefinition {
+  conditions: string | null;
+}
+
+export interface InspectedRegime {
+  status: ItemStatus;
+  pattern: string;
+  examples: InspectedExample[];
+  annotations: InspectedAnnotation[];
+}
+
+export interface InspectedLexicalFunction {
+  status: ItemStatus;
+  name: string;
+  value: string;
+  regimePre: string | null;
+  regimePost: string | null;
+  examples: InspectedExample[];
+  annotations: InspectedAnnotation[];
+}
+
+export interface InspectedSense {
+  number: string;
+  rem: string[];
+  definition: InspectedDefinition | null;
+  sem: InspectedSem | null;
+  examples: InspectedExample[];
+  regimes: InspectedRegime[];
+  lexicalFunctions: InspectedLexicalFunction[];
+  definitionShort: string;
+}
+
 export interface InspectedEntry {
   lemma: string | null;
   xsampa: string | null;
   ipa: string | null;
   grammaticalFeatures: string[];
-  senses: Array<{
-    number: string;
-    rem: string[];
-    definition: {
-      status: "valid" | "missing" | "invalid";
-      raw: string;
-      definiendum: string;
-      definiens: string;
-      annotations: InspectedAnnotation[];
-    } | null;
-    sem: {
-      status: "valid" | "missing" | "invalid";
-      raw: string;
-      definiendum: string;
-      definiens: string;
-      conditions: string | null;
-      annotations: InspectedAnnotation[];
-    } | null;
-    examples: Array<{
-      status: "valid" | "missing" | "invalid";
-      text: string;
-      url: string | null;
-      web: boolean;
-      annotations: InspectedAnnotation[];
-    }>;
-    regimes: Array<{
-      status: "valid" | "missing" | "invalid";
-      pattern: string;
-      examples: Array<{
-        status: "valid" | "missing" | "invalid";
-        text: string;
-        url: string | null;
-        web: boolean;
-        annotations: InspectedAnnotation[];
-      }>;
-      annotations: InspectedAnnotation[];
-    }>;
-    lexicalFunctions: Array<{
-      status: "valid" | "missing" | "invalid";
-      name: string;
-      value: string;
-      regimePre: string | null;
-      regimePost: string | null;
-      examples: Array<{
-        status: "valid" | "missing" | "invalid";
-        text: string;
-        url: string | null;
-        web: boolean;
-        annotations: InspectedAnnotation[];
-      }>;
-      annotations: InspectedAnnotation[];
-    }>;
-    definitionShort: string;
-  }>;
+  senses: InspectedSense[];
   sections: Record<string, string[]>;
   fls: Array<{
     name: string;

@@ -1,6 +1,7 @@
+import { SECTION_KINDS } from "../../syntax";
 import { DiagnosticLike, EntryAst } from "../../types";
 
-const KNOWN = new Set(["DEF", "SEM", "TR", "FL", "EX", "REM"]);
+const KNOWN = new Set<string>(SECTION_KINDS);
 
 export function validateKnownSections(ast: EntryAst): DiagnosticLike[] {
   const diagnostics: DiagnosticLike[] = [];
