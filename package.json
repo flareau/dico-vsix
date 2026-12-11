@@ -4,13 +4,17 @@
   "description": "Fiches lexicographiques (DICO)",
   "version": "1.1.0",
   "publisher": "local",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/flareau/dico-vsix.git"
+  },
   "engines": {
     "vscode": "^1.78.0"
   },
   "categories": ["Programming Languages"],
   "icon": "media/dico.png",
   "files": [
-    "dist/**",
+    "dist/**/*.js",
     "media/**",
     "syntaxes/**",
     "language-configuration.json",
@@ -69,8 +73,9 @@
   },
   "scripts": {
     "clean": "node -e \"require('fs').rmSync('dist',{ recursive: true, force: true })\"",
-    "build": "tsc -p .",
+    "build": "npm run clean && tsc -p .",
     "watch": "tsc -w -p .",
+    "test": "npm run build && node --test test/",
     "prepack": "npm run build",
     "vscode:prepublish": "npm run build"
   },
