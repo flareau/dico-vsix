@@ -1,53 +1,117 @@
+import { randomBytes } from "crypto";
 import * as vscode from "vscode";
 import { LEXICAL_FUNCTION_PATTERNS } from "../core/lexicalFunctions";
-import { AnalysisResult } from "../core/types";
+import { AnalysisResult, InspectedEntry } from "../core/types";
 
+/**
+ * Sidebar view showing the analyzed entry.
+ *
+ * The page is loaded once; each update is sent with `postMessage` and swapped in
+ * by a small script, so open senses and the scroll position survive typing.
+ * Open senses are remembered per document (webview state), so they also
+ * survive switching files and hiding the view.
+ */
 export class InspectorViewProvider implements vscode.WebviewViewProvider {
   private view?: vscode.WebviewView;
-  private latest?: AnalysisResult;
+  private latest?: { uri: vscode.Uri; result: AnalysisResult };
 
-  constructor(private readonly extensionUri: vscode.Uri) {
-    void this.extensionUri;
-  }
+  constructor(private readonly extensionUri: vscode.Uri) {}
 
   resolveWebviewView(view: vscode.WebviewView): void {
     this.view = view;
-    view.webview.options = { enableScripts: true };
-    this.render();
+    const mediaUri = vscode.Uri.joinPath(this.extensionUri, "media");
+    view.webview.options = { enableScripts: true, localResourceRoots: [mediaUri] };
+    view.webview.html = this.shell(view.webview, mediaUri);
+    view.webview.onDidReceiveMessage((message: { type?: string }) => {
+      if (message?.type === "ready") this.post();
+    });
+    view.onDidDispose(() => {
+      if (this.view === view) this.view = undefined;
+    });
   }
 
-  update(result: AnalysisResult): void {
-    this.latest = result;
-    this.render();
+  update(uri: vscode.Uri, result: AnalysisResult): void {
+    this.latest = { uri, result };
+    this.post();
   }
 
-  private render(): void {
-    if (!this.view) return;
+  private post(): void {
+    if (!this.view || !this.latest) return;
+    void this.view.webview.postMessage({
+      type: "render",
+      key: this.latest.uri.toString(),
+      html: renderEntry(this.latest.result.inspected),
+    });
+  }
 
-    const stylesheetUri = this.view.webview.asWebviewUri(
-      vscode.Uri.joinPath(this.extensionUri, "media", "inspector.css"),
-    );
-    const data = this.latest?.inspected;
-    if (!data) {
-      this.view.webview.html = `
-        <html>
-          <head>
-            <link rel="stylesheet" href="${stylesheetUri}">
-          </head>
-          <body>
-            <p>Aucune fiche analysée.</p>
-          </body>
-        </html>
-      `;
-      return;
-    }
+  private shell(webview: vscode.Webview, mediaUri: vscode.Uri): string {
+    const stylesheetUri = webview.asWebviewUri(vscode.Uri.joinPath(mediaUri, "inspector.css"));
+    const nonce = randomBytes(16).toString("base64");
+    const csp = [
+      "default-src 'none'",
+      `style-src ${webview.cspSource}`,
+      `script-src 'nonce-${nonce}'`,
+    ].join("; ");
 
-    this.view.webview.html = `
+    return `<!DOCTYPE html>
       <html>
         <head>
+          <meta charset="UTF-8">
+          <meta http-equiv="Content-Security-Policy" content="${csp}">
           <link rel="stylesheet" href="${stylesheetUri}">
         </head>
         <body>
+          <div id="root"><p>Aucune fiche analysée.</p></div>
+          <script nonce="${nonce}">${WEBVIEW_SCRIPT}</script>
+        </body>
+      </html>`;
+  }
+}
+
+// Runs inside the webview. Kept as plain ES2020 (no build step for webview code).
+const WEBVIEW_SCRIPT = `
+(() => {
+  const vscode = acquireVsCodeApi();
+  const root = document.getElementById("root");
+  const state = Object.assign({ open: {} }, vscode.getState());
+  let currentKey = null;
+
+  const openSenses = () =>
+    Array.from(root.querySelectorAll("details.sense[open]"), (d) => d.dataset.sense);
+
+  const save = () => {
+    if (currentKey) state.open[currentKey] = openSenses();
+    vscode.setState(state);
+  };
+
+  // "toggle" does not bubble; listen in the capture phase.
+  root.addEventListener("toggle", save, true);
+
+  window.addEventListener("message", (event) => {
+    const message = event.data;
+    if (!message || message.type !== "render") return;
+
+    const sameDocument = message.key === currentKey;
+    const scrollY = window.scrollY;
+    currentKey = message.key;
+    root.innerHTML = message.html;
+
+    const open = new Set(state.open[currentKey] || []);
+    for (const details of root.querySelectorAll("details.sense")) {
+      if (open.has(details.dataset.sense)) details.open = true;
+    }
+    if (sameDocument) window.scrollTo(0, scrollY);
+    save();
+  });
+
+  vscode.postMessage({ type: "ready" });
+})();
+`;
+
+function renderEntry(data: InspectedEntry | null): string {
+  if (!data) return "<p>Aucune fiche analysée.</p>";
+
+  return `
           <header class="entry-header">
             <p class="diagnostics">
               <span>Erreurs: ${data.errors}</span>
@@ -93,7 +157,7 @@ export class InspectorViewProvider implements vscode.WebviewViewProvider {
                   .join("");
 
                 return `
-                  <details class="sense">
+                  <details class="sense" data-sense="${escapeAttr(sense.number)}">
                     <summary>
                       <span class="sense-number">${escapeHtml(sense.number)}.</span>
                       <span class="sense-short">${renderDicoText(sense.definitionShort)}</span>
@@ -144,10 +208,7 @@ export class InspectorViewProvider implements vscode.WebviewViewProvider {
               })
               .join("") || "<p>Aucune acception.</p>"}
           </section>
-        </body>
-      </html>
-    `;
-  }
+  `;
 }
 
 const LF_SUPERSCRIPT_REGEXES = LEXICAL_FUNCTION_PATTERNS

@@ -15,7 +15,7 @@ export function registerInspectCurrentFile(
       }
 
       const result = analyzeDocument(editor.document.getText());
-      inspector.update(result);
+      inspector.update(editor.document.uri, result);
       void vscode.window.showInformationMessage("Fiche inspectée.");
     })
   );
