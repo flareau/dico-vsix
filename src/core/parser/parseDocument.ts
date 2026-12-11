@@ -1,22 +1,19 @@
-import { EntryAst, Range } from "../types";
-import { parseAnnotations } from "./parseAnnotations";
+import { EntryAst } from "../types";
 import { parseHeader } from "./parseHeader";
-import { parseSections } from "./parseSections";
+import { parseBody } from "./parseSections";
 
 export function parseDocument(text: string): EntryAst {
   const rawLines = text.split(/\r?\n/);
+  const header = parseHeader(rawLines);
+  const body = parseBody(rawLines, header?.range.start.line ?? -1);
 
   return {
-    header: parseHeader(rawLines),
-    sections: parseSections(rawLines),
-    annotations: parseAnnotations(rawLines),
+    header,
+    preamble: body.preamble,
+    senses: body.senses,
+    sections: body.sections,
+    stray: body.stray,
+    annotations: body.annotations,
     rawLines
-  };
-}
-
-export function makeRange(line: number, startChar: number, endChar: number): Range {
-  return {
-    start: { line, character: startChar },
-    end: { line, character: endChar }
   };
 }

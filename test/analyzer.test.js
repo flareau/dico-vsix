@@ -75,6 +75,63 @@ test("content lines starting with a number do not start a new sense", () => {
 test("a sense number closes the previous section", () => {
   const result = analyzeDocument("a /a/\nnom\n1.\nDEF\n~ = x\n\n2.\nDEF\n~ = y\n");
   const [first, second] = result.ast.sections;
-  assert.deepEqual([first.sense, second.sense], [1, 2]);
+  assert.deepEqual([first.sense, second.sense], [0, 1]);
+  assert.deepEqual(result.ast.senses.map((s) => s.number), ["1", "2"]);
   assert.equal(first.range.end.line, 5);
+});
+
+test("sections before any sense number form an implicit sense 1", () => {
+  const result = analyzeDocument("a /a/\nnom\nDEF\n~ = x\n");
+  assert.deepEqual(result.ast.senses.map((s) => [s.number, s.implicit]), [["1", true]]);
+  assert.equal(result.inspected.senses[0].definition.definiens, "x");
+});
+
+test("unknown lexical function names are reported, and the entry is still shown", () => {
+  const text = "a /a/\nnom\n1.\nFL\n  Magn = gros\n  Mgan = énorme \"ex\" (inventé)\n  QSyn/Anti+Bon = truc\n";
+  const result = analyzeDocument(text);
+  const unknown = result.diagnostics.filter((d) => d.code === "lf.unknown");
+  assert.equal(unknown.length, 1);
+  assert.match(unknown[0].message, /Mgan/);
+  assert.equal(unknown[0].severity, "error");
+  assert.deepEqual(unknown[0].range, { start: { line: 5, character: 2 }, end: { line: 5, character: 6 } });
+
+  const lfs = result.inspected.senses[0].lexicalFunctions;
+  assert.deepEqual(lfs.map((lf) => [lf.name, lf.known]), [["Magn", true], ["Mgan", false], ["QSyn/Anti+Bon", true]]);
+  assert.equal(lfs[1].examples[0].text, "ex");
+});
+
+test("FL lines that are not 'fonction = valeur' get a format warning", () => {
+  const result = analyzeDocument("a /a/\nnom\n1.\nFL\n  Magn gros\n  Oper1 = faire (vite)\n");
+  assert.deepEqual(
+    result.diagnostics.map((d) => `${d.code}@${d.range.start.line}`),
+    ["lf.malformed@4", "lf.malformed@5"],
+  );
+});
+
+test("FL call ranges point at the right line despite comments, blanks and annotations", () => {
+  const text = "a /a/\nnom\n1.\nFL Magn = gros\n\n  % commentaire\n  ! remarque\n  Oper1 = faire\n";
+  const calls = analyzeDocument(text).ast.sections[0].flCalls;
+  assert.deepEqual(calls.map((c) => [c.name, c.range.start.line, c.range.start.character]), [["Magn", 3, 3], ["Oper1", 7, 2]]);
+});
+
+test("content after a sense number but outside any section is reported", () => {
+  const result = analyzeDocument("a /a/\nnom\n1.\n~ = x\nDEF\n~ = y\n");
+  assert.deepEqual(result.diagnostics.map((d) => `${d.code}@${d.range.start.line}`), ["section.outside@3"]);
+  assert.deepEqual(result.ast.stray.map((l) => l.text), ["~ = x"]);
+});
+
+test("annotations on the header and grammatical features are kept and not flagged", () => {
+  const text = "a /a/\n!! prononciation\nnom, masculin\n* OK\n1.\nDEF\n~ = x\n";
+  const result = analyzeDocument(text);
+  assert.deepEqual(result.diagnostics, []);
+  assert.deepEqual(result.inspected.grammaticalFeatures, ["nom, masculin"]);
+  assert.deepEqual(result.inspected.headerAnnotations.map((a) => [a.marker, a.penalty, a.text]), [["!", 2, "prononciation"]]);
+  assert.deepEqual(result.inspected.grammarAnnotations.map((a) => a.text), ["OK"]);
+  assert.equal(result.ast.annotations.length, 2);
+});
+
+test("a penalty without text is still an annotation", () => {
+  const result = analyzeDocument("a /a/\nnom\n1.\nDEF\n~ = x\n!!!\n");
+  const [annotation] = result.inspected.senses[0].definition.annotations;
+  assert.deepEqual([annotation.marker, annotation.penalty, annotation.text], ["!", 3, ""]);
 });

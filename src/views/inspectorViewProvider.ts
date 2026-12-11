@@ -118,8 +118,10 @@ function renderEntry(data: InspectedEntry | null): string {
               <span>Avertissements: ${data.warnings}</span>
             </p>
             <h2><span class="lemma">${escapeHtml(data.lemma ?? "??")}</span> /${escapeHtml(data.ipa ?? "??")}/</h2>
+            ${renderAnnotations(data.headerAnnotations)}
             <section class="grammar">
               <p>${data.grammaticalFeatures.length > 0 ? escapeHtml(data.grammaticalFeatures.join(" · ")) : "—"}</p>
+              ${renderAnnotations(data.grammarAnnotations)}
             </section>
           </header>
 
@@ -147,7 +149,7 @@ function renderEntry(data: InspectedEntry | null): string {
                           ? ` <span class="lf-regime">[${renderDicoText(lf.regimePre)}]</span>`
                           : "";
                     return `
-                      <li class="hover-item status-${lf.status}">
+                      <li class="hover-item status-${lf.status}${lf.known ? "" : " lf-unknown"}"${lf.known ? "" : ' title="Fonction lexicale inconnue"'}>
                         <span><span class="lf-name">${renderLfName(lf.name)}</span> = ${renderDicoText(lf.value)}${regimeSuffix}</span>
                         ${renderExampleTips(lf.examples)}
                         ${renderAnnotations(lf.annotations)}

@@ -29,19 +29,30 @@ Worked on in branch `audit-2026-12-10`. Regression tests are in `test/analyzer.t
 - [x] README lists `DICO: Show Structured Data` and `npm test`.
 - [x] `/` no longer auto-closes (it left stray slashes in URLs); it still surrounds selections.
 
+### Done (second pass)
+
+- [x] **Single parser.** `parseBody` (`src/core/parser/parseSections.ts`) builds the senses, sections (with line numbers), preamble and stray lines once; validation and the inspector both read that AST. Shared item parsing is in `parseItems.ts`, `parseFunctions.ts` and `parseAnnotations.ts`.
+- [x] **Lexical functions are checked.** Unknown names → error `lf.unknown`; lines that aren't `fonction = valeur [régime]` (format of the original Python implementation) → warning `lf.malformed`. The inspector still shows every line and underlines unknown names.
+- [x] Content after a sense number but outside any section is no longer silently dropped: warning `section.outside`.
+- [x] `FlCallNode.range` points at the function name on the right line.
+- [x] Annotations on the header and grammar lines are kept (`headerAnnotations`, `grammarAnnotations`) and shown in the inspector; they no longer trigger the grammar-line warning.
+
 ### Open
 
-- [ ] **Single parser.** Validation and the inspector still parse separately: `buildSenses` in `inspectEntry.ts` re-reads `rawLines` instead of using `ast.sections`. Its handling of annotation lines would need to move into the AST first (`parseSections` skips them), so this is best done together with the annotation work.
-- [ ] **Unknown lexical-function names are not reported.** `validLfFn` only filters lines out of `fls`; `Foo = bar` gets no diagnostic. Decide on severity and message, then add a rule.
-- [ ] `FlCallNode.range` has wrong line numbers. `parseFunctionsInLines(current.lines, currentStart + 1)` assumes section lines are contiguous, but blank, comment and annotation lines are skipped, and a run-in line sits on the header line itself. Not visible yet (ranges aren't used for diagnostics), but it will matter for an LF diagnostic. Fix: store each line's number alongside its text.
-- [ ] `section.unknown` can never fire: section lines are only recognized when they match a known keyword, so nothing is ever `UNKNOWN`.
-- [ ] `src/py/` is not referenced and imports a missing `semviz` module. Document it as a reference port or move it out of `src/`.
-- [ ] Packaging: add a `LICENSE` file and set a real `publisher` (`vsce` warns about both).
+- [ ] `section.unknown` can never fire: a line is only a section title if it matches a known keyword. Students writing `Def` or `DEFF` get their title treated as content of the previous section. Consider detecting lines that look like a misspelled section title.
+- [ ] `1. DEF ~ = …` (number + section + content on one line) is still not recognized (not supported by the Python version either). Today the line lands in the preamble or in `stray`.
+- [ ] Packaging: add a `LICENSE` file and set a real `publisher` (later).
 
-### Deferred: not there yet in development
+### Reminder: annotations (not there yet in development)
 
-- Annotation validation (`validateAnnotationMarkers` is a stub; `ast.annotations` is unused).
-- `validateRequiredSections` and `validateSectionOrder` are written but not wired into `validateDocument.ts`.
+The parser now keeps every annotation (`EntryAst.annotations`, with `marker`, `penalty`, `target`, range), and the inspector attaches them to items, examples, the header and the grammar line. Still to do, when we get there:
+
+- [ ] Validation (`validateAnnotationMarkers` is a stub). The Python version reported "Il n'y a rien à annoter ici" (annotation at the start of a sense or section) and "Annotation illisible".
+- [ ] Grading: penalties (`!` = 1 point, `!!` = 2, …) and `FULL_PENALTY = 3` for invalid (`-`) items, as in `src/py/dico.py`.
+- [ ] Annotations after a sense number but before any section are recorded but attached to nothing.
+- [ ] `validateRequiredSections` and `validateSectionOrder` are written but not wired into `validateDocument.ts`.
+
+`src/py/` is the original Python implementation; keep it as a reference.
 
 ### Checked and fine
 

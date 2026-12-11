@@ -6,7 +6,7 @@ Extension VS Code pour fiches lexicographiques `.dico`.
 
 - coloration syntaxique (sections, actants, fonctions lexicales, exemples, sources, annotations)
 - configuration d’édition DICO (`%` en commentaire de ligne, paires auto-fermantes, etc.)
-- diagnostics de structure (en-tête, sections connues, sections dupliquées par lexie)
+- diagnostics (en-tête, caractéristiques grammaticales, sections dupliquées par lexie, lignes hors section, fonctions lexicales inconnues ou mal formées)
 - inspection interne
 - panneau `Entry Inspector`
 - commandes:

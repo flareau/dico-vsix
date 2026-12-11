@@ -264,3 +264,9 @@ li.status-invalid .sense-index,
 .annotation-error .sense-index {
   color: inherit !important;
 }
+
+/* Lexical function name not in the list of known functions */
+li.lf-unknown .lf-name {
+  text-decoration: underline wavy var(--vscode-editorError-foreground);
+  text-underline-offset: 3px;
+}

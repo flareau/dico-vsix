@@ -1,3 +1,11 @@
+// Builds the inspector's view of an entry from the parsed document (EntryAst).
+// Structure (senses, sections, preamble) comes from the parser; this module
+// interprets the content of each section and attaches annotations to items.
+import { unescapeText } from "../parser/commentSyntax";
+import { parseAnnotationLine } from "../parser/parseAnnotations";
+import { parseLfItem } from "../parser/parseFunctions";
+import { parseExampleString, parseExamplifiedLine, splitStatus } from "../parser/parseItems";
+import { KnownSectionKind } from "../syntax";
 import {
   DiagnosticLike,
   EntryAst,
@@ -8,34 +16,11 @@ import {
   InspectedLexicalFunction,
   InspectedRegime,
   InspectedSem,
-  InspectedSense,
-  ItemStatus
+  InspectedSense
 } from "../types";
-import { stripInlineComment, unescapeText } from "../parser/commentSyntax";
-import { KnownSectionKind, NUMBER_RE, NUMBER_WITH_SECTION_RE, RUN_IN_SECTION_RE, SECTION_RE } from "../syntax";
-
-const ANNOTATION_RE = /^\s*([*!]+)(\.?)\s*(.+)$/u;
-
-type SenseSectionKind = KnownSectionKind;
 
 interface AnnotationCarrier {
   annotations: InspectedAnnotation[];
-}
-
-interface SenseBuilder {
-  number: string;
-  sections: Record<SenseSectionKind, string[]>;
-}
-
-function createSense(number: string): SenseBuilder {
-  return {
-    number,
-    sections: { DEF: [], SEM: [], TR: [], FL: [], EX: [], REM: [] }
-  };
-}
-
-function normalizeLine(line: string): string {
-  return stripInlineComment(line).replace(/\s+/gu, " ").trim();
 }
 
 function truncate(text: string, maxLength: number): string {
@@ -43,28 +28,10 @@ function truncate(text: string, maxLength: number): string {
   return `${text.slice(0, Math.max(0, maxLength - 1)).trimEnd()}…`;
 }
 
-function splitStatus(line: string): { status: ItemStatus; rest: string } {
-  const match = line.match(/^([+-])\s*(.*)$/u);
-  if (!match) return { status: "valid", rest: line.trim() };
-  return {
-    status: match[1] === "+" ? "missing" : "invalid",
-    rest: (match[2] ?? "").trim()
-  };
-}
-
-function parseAnnotationString(line: string): InspectedAnnotation | null {
-  const m = line.match(ANNOTATION_RE);
-  if (!m) return null;
-
-  const marker: "!" | "*" = m[1].startsWith("!") ? "!" : "*";
-  return {
-    marker,
-    penalty: marker === "!" ? m[1].length : 0,
-    target: m[2] ? "example" : "item",
-    text: (m[3] ?? "").trim()
-  };
-}
-
+/**
+ * Attaches an annotation to the last item (or, with `.`, to its last example).
+ * Annotations with nothing before them are not attached; they remain in `EntryAst.annotations`.
+ */
 function attachAnnotation<T extends AnnotationCarrier>(
   annotation: InspectedAnnotation,
   lastItem: T | null,
@@ -86,50 +53,11 @@ function attachAnnotation<T extends AnnotationCarrier>(
   sink.push(annotation);
 }
 
-function parseExampleString(line: string): InspectedExample | null {
-  const m = line.match(/^([+-]\s*)?"((?:[^"\\]|\\.)+)"\s*(?:\(\s*(.+?)\s*\))?$/u);
-  if (!m) return null;
-
-  const prefix = m[1]?.trim();
-  const status: ItemStatus = prefix === "+" ? "missing" : prefix === "-" ? "invalid" : "valid";
-  const url = m[3]?.trim() ?? null;
-
-  return {
-    status,
-    text: unescapeText((m[2] ?? "").trim()),
-    url,
-    web: Boolean(url && /^https?:\/\//iu.test(url)),
-    annotations: []
-  };
-}
-
-function parseExamplifiedLine(line: string): { status: ItemStatus; item: string; inlineExample: InspectedExample | null } {
-  const { status, rest } = splitStatus(line);
-  const m = rest.match(/^(.+?)\s*("(?:[^"\\]|\\.)+"\s*(?:\(\s*.+?\s*\))?)?$/u);
-
-  if (!m) {
-    return { status, item: rest, inlineExample: null };
-  }
-
-  const item = (m[1] ?? "").trim();
-  const inlineRaw = (m[2] ?? "").trim();
-  if (!inlineRaw) {
-    return { status, item, inlineExample: null };
-  }
-
-  const inline = parseExampleString(inlineRaw);
-  return {
-    status,
-    item,
-    inlineExample: inline ? { ...inline, status } : null
-  };
-}
-
 function parseDefinition(lines: string[], sink: InspectedAnnotation[]): InspectedDefinition | null {
   let definition: InspectedDefinition | null = null;
 
   for (const line of lines) {
-    const annotation = parseAnnotationString(line);
+    const annotation = parseAnnotationLine(line);
     if (annotation) {
       attachAnnotation(annotation, definition, () => undefined, sink);
       continue;
@@ -160,7 +88,7 @@ function parseSem(lines: string[], sink: InspectedAnnotation[]): InspectedSem | 
   let sem: InspectedSem | null = null;
 
   for (const line of lines) {
-    const annotation = parseAnnotationString(line);
+    const annotation = parseAnnotationLine(line);
     if (annotation) {
       attachAnnotation(annotation, sem, () => undefined, sink);
       continue;
@@ -193,7 +121,7 @@ function parseEx(lines: string[], sink: InspectedAnnotation[]): InspectedExample
   const items: InspectedExample[] = [];
 
   for (const line of lines) {
-    const annotation = parseAnnotationString(line);
+    const annotation = parseAnnotationLine(line);
     if (annotation) {
       attachAnnotation(annotation, items.at(-1) ?? null, (item) => item, sink);
       continue;
@@ -217,7 +145,7 @@ function parseTr(lines: string[], sink: InspectedAnnotation[]): InspectedRegime[
   const items: InspectedRegime[] = [];
 
   for (const line of lines) {
-    const annotation = parseAnnotationString(line);
+    const annotation = parseAnnotationLine(line);
     if (annotation) {
       attachAnnotation(annotation, items.at(-1) ?? null, (item) => item.examples.at(-1), sink);
       continue;
@@ -253,7 +181,7 @@ function parseFl(lines: string[], sink: InspectedAnnotation[]): InspectedLexical
   const items: InspectedLexicalFunction[] = [];
 
   for (const line of lines) {
-    const annotation = parseAnnotationString(line);
+    const annotation = parseAnnotationLine(line);
     if (annotation) {
       attachAnnotation(annotation, items.at(-1) ?? null, (item) => item.examples.at(-1), sink);
       continue;
@@ -265,36 +193,22 @@ function parseFl(lines: string[], sink: InspectedAnnotation[]): InspectedLexical
       continue;
     }
 
-    const parsed = parseExamplifiedLine(line);
-    const core = parsed.item;
-    if (!core) continue;
-
-    const m = core.match(/^(.*?)\s*=\s*(\[[^[\]]+\])?\s*(@?\s*.+?)\s*(\[[^[\]]+\])?\s*$/u);
-
-    let name = core;
-    let value = "";
-    let regimePre: string | null = null;
-    let regimePost: string | null = null;
-
-    if (m) {
-      name = (m[1] ?? "").replace(/ *([+:/]) */gu, "$1").trim();
-      regimePre = m[2] ? unescapeText(m[2].slice(1, -1).trim()) : null;
-      value = unescapeText((m[3] ?? "").trim());
-      regimePost = m[4] ? unescapeText(m[4].slice(1, -1).trim()) : null;
-    }
+    const lf = parseLfItem(line);
+    if (!lf.name) continue;
 
     const item: InspectedLexicalFunction = {
-      status: parsed.status,
-      name,
-      value,
-      regimePre,
-      regimePost,
+      status: lf.status,
+      name: lf.name,
+      known: lf.known,
+      value: lf.value,
+      regimePre: lf.regimePre,
+      regimePost: lf.regimePost,
       examples: [],
       annotations: []
     };
 
-    if (parsed.inlineExample) {
-      item.examples.push(parsed.inlineExample);
+    if (lf.inlineExample) {
+      item.examples.push(lf.inlineExample);
     }
 
     items.push(item);
@@ -303,92 +217,51 @@ function parseFl(lines: string[], sink: InspectedAnnotation[]): InspectedLexical
   return items;
 }
 
-function buildSenses(ast: EntryAst): {
+/** Grammatical features from the preamble, with annotations attached to the header or the features. */
+function inspectPreamble(ast: EntryAst, sink: InspectedAnnotation[]): {
   grammaticalFeatures: string[];
-  senses: InspectedSense[];
-  annotations: InspectedAnnotation[];
+  headerAnnotations: InspectedAnnotation[];
+  grammarAnnotations: InspectedAnnotation[];
 } {
   const grammaticalFeatures: string[] = [];
-  const senseBuilders: SenseBuilder[] = [];
-  let currentSense: SenseBuilder | null = null;
-  let currentSection: SenseSectionKind | null = null;
+  const headerAnnotations: InspectedAnnotation[] = [];
+  const grammarAnnotations: InspectedAnnotation[] = [];
 
-  const headerLine = ast.header?.range.start.line ?? -1;
-
-  for (let i = 0; i < ast.rawLines.length; i += 1) {
-    if (i === headerLine) continue;
-    const canon = normalizeLine(ast.rawLines[i]);
-    if (!canon) continue;
-
-    const annotation = parseAnnotationString(canon);
+  for (const { text } of ast.preamble) {
+    const annotation = parseAnnotationLine(text);
     if (annotation) {
-      if (currentSense && currentSection) {
-        currentSense.sections[currentSection].push(canon);
-      }
+      (grammaticalFeatures.length > 0 ? grammarAnnotations : headerAnnotations).push(annotation);
+      sink.push(annotation);
       continue;
     }
-
-    const numberedSection = canon.match(NUMBER_WITH_SECTION_RE);
-    if (numberedSection) {
-      const nextSense = createSense(numberedSection[1]);
-      senseBuilders.push(nextSense);
-      currentSense = nextSense;
-      currentSection = numberedSection[2] as SenseSectionKind;
-      continue;
-    }
-
-    const senseMatch = canon.match(NUMBER_RE);
-    if (senseMatch) {
-      const nextSense = createSense(senseMatch[1]);
-      senseBuilders.push(nextSense);
-      currentSense = nextSense;
-      currentSection = null;
-      continue;
-    }
-
-    const runIn = canon.match(RUN_IN_SECTION_RE);
-    if (runIn) {
-      if (!currentSense) {
-        currentSense = createSense("1");
-        senseBuilders.push(currentSense);
-      }
-      currentSection = runIn[1] as SenseSectionKind;
-      currentSense.sections[currentSection].push(runIn[2]);
-      continue;
-    }
-
-    const section = canon.match(SECTION_RE);
-    if (section) {
-      if (!currentSense) {
-        currentSense = createSense("1");
-        senseBuilders.push(currentSense);
-      }
-      currentSection = section[1] as SenseSectionKind;
-      continue;
-    }
-
-    if (!currentSense) {
-      grammaticalFeatures.push(canon);
-      continue;
-    }
-
-    if (currentSection) {
-      currentSense.sections[currentSection].push(canon);
-    }
+    grammaticalFeatures.push(text);
   }
 
-  const annotations: InspectedAnnotation[] = [];
-  const senses: InspectedSense[] = senseBuilders.map((sense) => {
-    const definition = parseDefinition(sense.sections.DEF, annotations);
-    const sem = parseSem(sense.sections.SEM, annotations);
-    const examples = parseEx(sense.sections.EX, annotations);
-    const regimes = parseTr(sense.sections.TR, annotations);
-    const lexicalFunctions = parseFl(sense.sections.FL, annotations);
+  return { grammaticalFeatures, headerAnnotations, grammarAnnotations };
+}
+
+function inspectSenses(ast: EntryAst, sink: InspectedAnnotation[]): InspectedSense[] {
+  // Section lines grouped by sense and kind; repeated sections of a kind are concatenated.
+  const contents = ast.senses.map(
+    (): Record<KnownSectionKind, string[]> => ({ DEF: [], SEM: [], TR: [], FL: [], EX: [], REM: [] }),
+  );
+  for (const section of ast.sections) {
+    if (section.kind === "UNKNOWN") continue;
+    contents[section.sense][section.kind].push(...section.lines.map((line) => line.text));
+  }
+
+  return ast.senses.map((sense, index) => {
+    const sections = contents[index];
+    const definition = parseDefinition(sections.DEF, sink);
+    const sem = parseSem(sections.SEM, sink);
+    const examples = parseEx(sections.EX, sink);
+    const regimes = parseTr(sections.TR, sink);
+    const lexicalFunctions = parseFl(sections.FL, sink);
     const definitionShort = truncate(definition?.definiens || definition?.raw || "Définition non renseignée", 120);
 
     return {
       number: sense.number,
-      rem: sense.sections.REM.map(unescapeText),
+      rem: sections.REM.map(unescapeText),
       definition,
       sem,
       examples,
@@ -397,29 +270,32 @@ function buildSenses(ast: EntryAst): {
       definitionShort
     };
   });
-
-  return { grammaticalFeatures, senses, annotations };
 }
 
 export function inspectEntry(ast: EntryAst, diagnostics: DiagnosticLike[]): InspectedEntry {
-  const sections: Record<string, string[]> = {};
-  const { grammaticalFeatures, senses, annotations } = buildSenses(ast);
+  const annotations: InspectedAnnotation[] = [];
+  const { grammaticalFeatures, headerAnnotations, grammarAnnotations } = inspectPreamble(ast, annotations);
+  const senses = inspectSenses(ast, annotations);
 
+  const sections: Record<string, string[]> = {};
   for (const section of ast.sections) {
-    sections[section.kind] = [...(sections[section.kind] ?? []), ...section.lines];
+    sections[section.kind] = [...(sections[section.kind] ?? []), ...section.lines.map((line) => line.text)];
   }
 
   return {
     lemma: ast.header?.lemma ?? null,
     xsampa: ast.header?.xsampa ?? null,
     ipa: ast.header?.ipa ?? null,
+    headerAnnotations,
     grammaticalFeatures,
+    grammarAnnotations,
     senses,
     sections,
     fls: ast.sections.flatMap((section, index) =>
       (section.flCalls ?? []).map((fl) => ({
         name: fl.name,
         value: fl.value,
+        known: fl.known,
         sectionIndex: index
       })),
     ),

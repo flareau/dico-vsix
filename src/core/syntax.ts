@@ -14,3 +14,5 @@ export const NUMBER_RE = /^\s*(\d+)\.\s*$/u;
 export const NUMBER_WITH_SECTION_RE = new RegExp(String.raw`^\s*(\d+)\.\s*(${KINDS})\s*$`, "u");
 /** A section keyword followed by content on the same line: `DEF ~ = …` */
 export const RUN_IN_SECTION_RE = new RegExp(String.raw`^\s*(${KINDS})\s+(.+)$`, "u");
+/** An annotation: `*` (comment) or `!`, `!!`, … (error, with penalty), optionally followed by `.` (about the last example). */
+export const ANNOTATION_RE = /^\s*([*!]+)(\.?)\s*(.*)$/u;

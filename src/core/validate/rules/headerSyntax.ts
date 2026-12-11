@@ -1,11 +1,8 @@
+import { parseAnnotationLine } from "../../parser/parseAnnotations";
+import { makeRange } from "../../parser/range";
 import { DiagnosticLike, EntryAst } from "../../types";
-import { stripInlineComment } from "../../parser/commentSyntax";
-import { SECTION_RE } from "../../syntax";
 
-function isIgnoredLine(line: string): boolean {
-  const trimmed = stripInlineComment(line).trim();
-  return !trimmed;
-}
+const GRAMMAR_CHARS_RE = /^[\p{L}\p{N}_ ,.\-()';~#]+$/u;
 
 export function validateHeaderSyntax(ast: EntryAst): DiagnosticLike[] {
   if (!ast.header) {
@@ -13,10 +10,7 @@ export function validateHeaderSyntax(ast: EntryAst): DiagnosticLike[] {
       code: "header.missing",
       message: "En-tête de fiche absent.",
       severity: "error",
-      range: {
-        start: { line: 0, character: 0 },
-        end: { line: 0, character: 1 }
-      }
+      range: makeRange(0, 0, 1)
     }];
   }
 
@@ -29,11 +23,12 @@ export function validateHeaderSyntax(ast: EntryAst): DiagnosticLike[] {
     }];
   }
 
-  const firstContent = ast.rawLines.findIndex((line) => !isIgnoredLine(line));
-  if (firstContent !== -1) {
-    const afterHeader = ast.rawLines.slice(firstContent + 1);
-    const secondLineOffset = afterHeader.findIndex((line) => !isIgnoredLine(line));
-    if (secondLineOffset === -1) {
+  // Annotations between the header and the features are not features.
+  const features = ast.preamble.filter((line) => !parseAnnotationLine(line.text));
+
+  if (features.length === 0) {
+    const firstSense = ast.senses[0];
+    if (!firstSense) {
       return [{
         code: "header.grammar.missing",
         message: "Ligne de caractéristiques grammaticales manquante (2e ligne du fichier).",
@@ -41,31 +36,22 @@ export function validateHeaderSyntax(ast: EntryAst): DiagnosticLike[] {
         range: ast.header.range
       }];
     }
+    return [{
+      code: "header.grammar.invalid",
+      message: "La 2e ligne doit contenir les caractéristiques grammaticales du vocable.",
+      severity: "warning",
+      range: firstSense.range
+    }];
+  }
 
-    const secondLineIndex = firstContent + 1 + secondLineOffset;
-    const secondTrimmed = stripInlineComment(ast.rawLines[secondLineIndex]).trim();
-    if (/^\d+\./u.test(secondTrimmed) || SECTION_RE.test(secondTrimmed)) {
-      return [{
-        code: "header.grammar.invalid",
-        message: "La 2e ligne doit contenir les caractéristiques grammaticales du vocable.",
-        severity: "warning",
-        range: {
-          start: { line: secondLineIndex, character: 0 },
-          end: { line: secondLineIndex, character: ast.rawLines[secondLineIndex].length }
-        }
-      }];
-    }
-    if (!/^[\p{L}\p{N}_ ,.\-()';~#]+$/u.test(secondTrimmed)) {
-      return [{
-        code: "header.grammar.invalid",
-        message: "Caractéristiques grammaticales invalides. Caractères permis: A-Z 0-9 (),.;'-~#",
-        severity: "warning",
-        range: {
-          start: { line: secondLineIndex, character: 0 },
-          end: { line: secondLineIndex, character: ast.rawLines[secondLineIndex].length }
-        }
-      }];
-    }
+  const first = features[0];
+  if (!GRAMMAR_CHARS_RE.test(first.text)) {
+    return [{
+      code: "header.grammar.invalid",
+      message: "Caractéristiques grammaticales invalides. Caractères permis: A-Z 0-9 (),.;'-~#",
+      severity: "warning",
+      range: makeRange(first.line, 0, ast.rawLines[first.line].length)
+    }];
   }
 
   return [];

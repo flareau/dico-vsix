@@ -1,7 +1,7 @@
 import { HeaderNode } from "../types";
 import { xsampaToIpa } from "../xsampaToIpa";
 import { stripInlineComment } from "./commentSyntax";
-import { makeRange } from "./parseDocument";
+import { makeRange } from "./range";
 
 // X-SAMPA uses most ASCII punctuation (`"`, `{`, `?`, `@`, ...), so accept anything but `/`.
 // (`%`, secondary stress in X-SAMPA, cannot be used: it starts a comment in DICO.)

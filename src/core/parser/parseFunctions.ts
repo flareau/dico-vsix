@@ -1,22 +1,43 @@
-import { FlCallNode } from "../types";
 import { LEXICAL_FUNCTION_PATTERNS } from "../lexicalFunctions";
-import { stripInlineComment } from "./commentSyntax";
+import { FlCallNode, InspectedExample, ItemStatus, SourceLine } from "../types";
+import { stripInlineComment, unescapeText } from "./commentSyntax";
+import { parseAnnotationLine } from "./parseAnnotations";
+import { parseExampleString, parseExamplifiedLine } from "./parseItems";
+import { makeRange } from "./range";
 
 const LF_ATOM_RE = `(?:${LEXICAL_FUNCTION_PATTERNS.join("|")})`;
 const SIMPLE_LF_RE = new RegExp(`^(?:${LF_ATOM_RE})+$`, "u");
-// Word characters, Unicode-aware (`\w` is ASCII-only in JS, even with the `u` flag).
+
+// Lenient split used to display whatever was written: name = [régime] valeur [régime].
+const LF_PARTS_RE = /^(.*?)\s*=\s*(\[[^[\]]+\])?\s*(@?\s*.+?)\s*(\[[^[\]]+\])?\s*$/u;
+
+// Expected form (from the original Python implementation, src/py/dico.py).
+// Word characters are Unicode-aware (`\w` is ASCII-only in JS, even with the `u` flag).
 const W = String.raw`\p{L}\p{N}_`;
-const LF_LINE_RE = new RegExp(
-  String.raw`^([+\-]\s*)?(([${W}]+\s*:\s*)?[${W}/+\s'\-[\]~^\{\}]+?)\s*=\s*(\[[~ ${W}'\-#=.+]+\])?\s*(@?\s*[${W}#\-' ~]+?)\s*(\[[~ ${W}'\-#=.+]+\])?$`,
+const LF_STRICT_RE = new RegExp(
+  String.raw`^(([${W}]+\s*:\s*)?[${W}/+\s'\-[\]~^\{\}]+?)\s*=\s*(\[[~ ${W}'\-#=.+]+\])?\s*(@?\s*[${W}#\-' ~]+?)\s*(\[[~ ${W}'\-#=.+]+\])?$`,
   "u",
 );
 
-function normalizeFn(rawFn: string): string {
-  return rawFn.replace(/ *([+:/]) */gu, "$1").trim();
+export interface LfItem {
+  status: ItemStatus;
+  /** Function name, spaces around `+`, `:` and `/` removed (the whole item if there is no `=`). */
+  name: string;
+  value: string;
+  regimePre: string | null;
+  regimePost: string | null;
+  inlineExample: InspectedExample | null;
+  known: boolean;
+  wellFormed: boolean;
 }
 
-function validLfFn(fn: string): boolean {
-  const parts = fn
+export function normalizeLfName(rawName: string): string {
+  return rawName.replace(/ *([+:/]) */gu, "$1").trim();
+}
+
+/** True if every part of a `/`- or `+`-separated combination is a known lexical function. */
+export function isKnownLfName(name: string): boolean {
+  const parts = name
     .split("/")
     .flatMap((chunk) => chunk.split("+"))
     .map((p) => p.trim())
@@ -24,48 +45,74 @@ function validLfFn(fn: string): boolean {
   return parts.length > 0 && parts.every((p) => SIMPLE_LF_RE.test(p));
 }
 
-function stripTrailingExample(line: string): string {
-  const m = line.match(/^(.*?)(?:\s*"([^"\\]|\\.)*"\s*(?:\(.+?\))?)?$/u);
-  return m ? m[1].trim() : line.trim();
+/** Parses an FL item line: `[+-] Fonction = [régime] valeur [régime] "exemple" (source)`. */
+export function parseLfItem(line: string): LfItem {
+  const parsed = parseExamplifiedLine(line);
+  const core = parsed.item;
+  const m = core.match(LF_PARTS_RE);
+
+  if (!m) {
+    return {
+      status: parsed.status,
+      name: core,
+      value: "",
+      regimePre: null,
+      regimePost: null,
+      inlineExample: parsed.inlineExample,
+      known: false,
+      wellFormed: false
+    };
+  }
+
+  const name = normalizeLfName(m[1] ?? "");
+  return {
+    status: parsed.status,
+    name,
+    value: unescapeText((m[3] ?? "").trim()),
+    regimePre: m[2] ? unescapeText(m[2].slice(1, -1).trim()) : null,
+    regimePost: m[4] ? unescapeText(m[4].slice(1, -1).trim()) : null,
+    inlineExample: parsed.inlineExample,
+    known: isKnownLfName(name),
+    wellFormed: LF_STRICT_RE.test(core)
+  };
 }
 
-function parseLfLine(line: string): { fn: string; val: string } | null {
-  const core = stripTrailingExample(line);
-  const match = core.match(LF_LINE_RE);
-  if (!match) return null;
-
-  const rawFn = normalizeFn(match[2] ?? "");
-  if (!validLfFn(rawFn)) return null;
-
-  const rawVal = (match[5] ?? "").trim();
-  if (!rawVal) return null;
-
-  return { fn: rawFn, val: rawVal };
-}
-
-export function parseFunctionsInLines(lines: string[], startLine: number): FlCallNode[] {
+/** Builds the FL calls of a section from its lines (annotation and example-only lines are skipped). */
+export function buildFlCalls(lines: SourceLine[], rawLines: string[]): FlCallNode[] {
   const results: FlCallNode[] = [];
 
-  for (let i = 0; i < lines.length; i += 1) {
-    const source = lines[i];
-    const line = stripInlineComment(source).trim();
-    if (!line) continue;
+  for (const { line, text } of lines) {
+    if (parseAnnotationLine(text) || parseExampleString(text)) continue;
 
-    const parsed = parseLfLine(line);
-    if (!parsed) continue;
+    const item = parseLfItem(text);
+    if (!item.name) continue;
 
-    const startChar = source.indexOf(parsed.fn);
-    const endChar = startChar === -1 ? source.length : startChar + parsed.fn.length;
     results.push({
-      name: parsed.fn,
-      value: parsed.val,
-      raw: line,
-      range: {
-        start: { line: startLine + i, character: Math.max(0, startChar) },
-        end: { line: startLine + i, character: endChar }
-      }
+      name: item.name,
+      value: item.value,
+      regimePre: item.regimePre,
+      regimePost: item.regimePost,
+      known: item.known,
+      wellFormed: item.wellFormed,
+      raw: text,
+      range: locateName(rawLines[line] ?? "", line, item.name)
     });
   }
 
   return results;
+}
+
+/** Range of the function name in the source line, or of the whole line if it can't be found. */
+function locateName(source: string, line: number, name: string): ReturnType<typeof makeRange> {
+  const content = stripInlineComment(source);
+  const firstToken = name.split(/[+:/\s]/u)[0];
+  const start = firstToken ? content.indexOf(firstToken) : -1;
+  if (start === -1) {
+    const indent = content.length - content.trimStart().length;
+    return makeRange(line, indent, content.trimEnd().length);
+  }
+
+  const eq = content.indexOf("=", start);
+  const end = eq === -1 ? content.trimEnd().length : content.slice(0, eq).trimEnd().length;
+  return makeRange(line, start, Math.max(end, start + firstToken.length));
 }

@@ -1,21 +1,16 @@
-import { AnnotationNode } from "../types";
-import { makeRange } from "./parseDocument";
+import { ANNOTATION_RE } from "../syntax";
+import { InspectedAnnotation } from "../types";
 
-const ANNOTATION_RE = /^\s*([*!]+)(\.?)\s*(.+)$/u;
+/** Parses an annotation line (`* …`, `! …`, `!!. …`), or returns null if the line is not one. */
+export function parseAnnotationLine(text: string): InspectedAnnotation | null {
+  const m = text.match(ANNOTATION_RE);
+  if (!m) return null;
 
-export function parseAnnotations(lines: string[]): AnnotationNode[] {
-  const results: AnnotationNode[] = [];
-
-  for (let i = 0; i < lines.length; i += 1) {
-    const match = lines[i].match(ANNOTATION_RE);
-    if (!match) continue;
-
-    results.push({
-      marker: match[1].startsWith("!") ? "!" : "*",
-      text: match[3] ?? "",
-      range: makeRange(i, 0, lines[i].length)
-    });
-  }
-
-  return results;
+  const marker: "!" | "*" = m[1].startsWith("!") ? "!" : "*";
+  return {
+    marker,
+    penalty: marker === "!" ? m[1].length : 0,
+    target: m[2] ? "example" : "item",
+    text: (m[3] ?? "").trim()
+  };
 }
