@@ -11,6 +11,7 @@ Extension VS Code pour fiches lexicographiques `.dico`.
 - panneau `Entry Inspector`
 - commandes:
   - `DICO: Inspect Current File`
+  - `DICO: Show Structured Data` (analyse ou AST en JSON)
   - `DICO: Validate Workspace`
 
 ## Développement
@@ -18,6 +19,7 @@ Extension VS Code pour fiches lexicographiques `.dico`.
 ```bash
 npm install
 npm run build
+npm test   # tests du cœur d’analyse (test/*.test.js)
 ```
 
 Ensuite:
